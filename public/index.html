@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Stripe Test</title>
+    <script src="https://js.stripe.com/v3"></script>
+</head>
+<body>
+    <section>
+        <h1>Subscription</h1>
+
+        <input type="text" id="subscription-email" placeholder="Email">
+
+        <div>
+            <label>Número do cartão</label>
+            <div id="subscription-card-number"></div>
+        </div>
+
+        <div>
+            <label>Validade</label>
+            <div id="subscription-card-expiry"></div>
+        </div>
+
+        <div>
+            <label>CVC</label>
+            <div id="subscription-card-cvc"></div>
+        </div>
+
+        <button id="subscription-submit">Assinar</button>
+    </section>
+
+    <hr>
+
+    <section>
+        <h1>Pagamento único</h1>
+
+        <input type="text" id="payment-email" placeholder="Email">
+
+        <div>
+            <label>
+                <input type="radio" name="payment-type" value="card" checked>
+                Cartão
+            </label>
+
+            <label>
+                <input type="radio" name="payment-type" value="pix">
+                Pix
+            </label>
+        </div>
+
+        <div id="payment-card-fields">
+            <div>
+                <label>Número do cartão</label>
+                <div id="payment-card-number"></div>
+            </div>
+
+            <div>
+                <label>Validade</label>
+                <div id="payment-card-expiry"></div>
+            </div>
+
+            <div>
+                <label>CVC</label>
+                <div id="payment-card-cvc"></div>
+            </div>
+        </div>
+
+        <button id="payment-submit">Pagar</button>
+
+        <div id="pix-result" style="display: none;">
+            <h2>Pix</h2>
+            <img id="pix-qrcode" alt="QR Code Pix">
+            <br>
+            <textarea id="pix-code" rows="6" cols="60" readonly></textarea>
+        </div>
+    </section>
+
+    <script>
+        const API_BASE_URL = "https://lion-daughter-catnip.ngrok-free.dev";
+        const STRIPE_PUBLIC_KEY = "pk_test_51TOeYvGYKwTS7E8y5oYkghnoNwWYYzcC1b4GPSd5KXOOGxHUHanWigpCWizanXY4MFFU65gLMuujgOzJrp7iVTLI002lBSqWQe";
+
+        const stripe = Stripe(STRIPE_PUBLIC_KEY);
+
+        const subscriptionElements = stripe.elements({
+            appearance: {
+                theme: "night"
+            }
+        });
+
+        const paymentElements = stripe.elements({
+            appearance: {
+                theme: "night"
+            }
+        });
+
+        const subscriptionCardNumber = subscriptionElements.create("cardNumber");
+        const subscriptionCardExpiry = subscriptionElements.create("cardExpiry");
+        const subscriptionCardCvc = subscriptionElements.create("cardCvc");
+
+        subscriptionCardNumber.mount("#subscription-card-number");
+        subscriptionCardExpiry.mount("#subscription-card-expiry");
+        subscriptionCardCvc.mount("#subscription-card-cvc");
+
+        const paymentCardNumber = paymentElements.create("cardNumber");
+        const paymentCardExpiry = paymentElements.create("cardExpiry");
+        const paymentCardCvc = paymentElements.create("cardCvc");
+
+        paymentCardNumber.mount("#payment-card-number");
+        paymentCardExpiry.mount("#payment-card-expiry");
+        paymentCardCvc.mount("#payment-card-cvc");
+
+        function getSelectedPaymentType() {
+            return document.querySelector("input[name='payment-type']:checked").value;
+        }
+
+        function updatePaymentFields() {
+            const paymentType = getSelectedPaymentType();
+            const cardFields = document.getElementById("payment-card-fields");
+
+            cardFields.style.display = paymentType === "card" ? "block" : "none";
+        }
+
+        async function createSubscription() {
+            const email = document.getElementById("subscription-email").value;
+
+            const { error, paymentMethod } = await stripe.createPaymentMethod({
+                type: "card",
+                card: subscriptionCardNumber
+            });
+
+            if (error) {
+                alert(error.message);
+                return;
+            }
+
+            const res = await fetch(`${API_BASE_URL}/subscriptions`, {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json"
+                },
+                body: JSON.stringify({
+                    email,
+                    paymentMethodId: paymentMethod.id
+                })
+            });
+
+            if (res.status === 400) {
+                alert("Erro");
+            } else {
+                alert("Assinatura criada");
+            }
+        }
+
+        async function createPayment() {
+            const email = document.getElementById("payment-email").value;
+            const paymentType = getSelectedPaymentType();
+
+            if (paymentType === "card") {
+                const { error, paymentMethod } = await stripe.createPaymentMethod({
+                    type: "card",
+                    card: paymentCardNumber
+                });
+
+                if (error) {
+                    alert(error.message);
+                    return;
+                }
+
+                const res = await fetch(`${API_BASE_URL}/payments`, {
+                    method: "POST",
+                    headers: {
+                        "Content-Type": "application/json"
+                    },
+                    body: JSON.stringify({
+                        email,
+                        paymentType,
+                        paymentMethodId: paymentMethod.id
+                    })
+                });
+
+                const data = await res.json();
+                alert(`Status: ${data.status}`);
+                return;
+            }
+
+            const res = await fetch(`${API_BASE_URL}/payment`, {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json"
+                },
+                body: JSON.stringify({
+                    email,
+                    paymentType
+                })
+            });
+
+            const data = await res.json();
+
+            document.getElementById("pix-qrcode").src = data.qrCode;
+            document.getElementById("pix-code").value = data.code;
+            document.getElementById("pix-result").style.display = "block";
+        }
+
+        document.getElementById("subscription-submit").addEventListener("click", createSubscription);
+        document.getElementById("payment-submit").addEventListener("click", createPayment);
+
+        document.querySelectorAll("input[name='payment-type']").forEach((input) => {
+            input.addEventListener("change", updatePaymentFields);
+        });
+
+        updatePaymentFields();
+    </script>
+</body>
+</html>
