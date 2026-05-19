@@ -3,13 +3,14 @@ use std::{fs, sync::Arc};
 use axum::{
     Router,
     response::Html,
-    routing::{delete, get, post},
+    routing::{delete, get, patch, post},
 };
 use tokio::net::TcpListener;
 
 mod cancel_subscription;
 mod create_payment;
 mod create_subscription;
+mod upgrade_subscription;
 mod webhook;
 
 struct AppState {
@@ -29,6 +30,10 @@ async fn main() {
         .route(
             "/subscriptions",
             post(create_subscription::create_subscription),
+        )
+        .route(
+            "/subscriptions/{id}",
+            patch(upgrade_subscription::upgrade_subscription),
         )
         .route(
             "/subscriptions/{id}",
